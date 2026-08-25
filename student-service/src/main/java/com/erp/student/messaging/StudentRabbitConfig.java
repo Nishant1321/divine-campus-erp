@@ -1,0 +1,73 @@
+package com.erp.student.messaging;
+
+import com.erp.common.config.RabbitMqConstants;
+import com.erp.common.event.CourseEvent;
+import com.erp.common.event.TenantEvent;
+import com.erp.student.service.StudentService;
+import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.amqp.core.Binding;
+import org.springframework.amqp.core.BindingBuilder;
+import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.core.TopicExchange;
+import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.stereotype.Component;
+
+@Configuration
+public class StudentRabbitConfig {
+
+    @Bean
+    public Queue studentCourseQueue() {
+        return new Queue(RabbitMqConstants.STUDENT_COURSE_QUEUE, true);
+    }
+
+    @Bean
+    public Queue studentTenantQueue() {
+        return new Queue(RabbitMqConstants.STUDENT_TENANT_QUEUE, true);
+    }
+
+    @Bean
+    public Binding studentCourseBinding(Queue studentCourseQueue, TopicExchange erpExchange) {
+        return BindingBuilder.bind(studentCourseQueue).to(erpExchange).with(RabbitMqConstants.COURSE_ROUTING_KEY);
+    }
+
+    @Bean
+    public Binding studentTenantBinding(Queue studentTenantQueue, TopicExchange erpExchange) {
+        return BindingBuilder.bind(studentTenantQueue).to(erpExchange).with(RabbitMqConstants.TENANT_ROUTING_KEY);
+    }
+}
+
+@Component
+@RequiredArgsConstructor
+class CourseEventListener {
+
+    private static final Logger log = LoggerFactory.getLogger(CourseEventListener.class);
+    private final StudentService studentService;
+
+    @RabbitListener(queues = RabbitMqConstants.STUDENT_COURSE_QUEUE)
+    public void onCourseEvent(CourseEvent event) {
+        log.info("Received course event type={} courseId={} tenant={}",
+                event.eventType(), event.courseId(), event.tenantId());
+        if (CourseEvent.DELETED.equals(event.eventType())) {
+            studentService.forgetCourse(event.tenantId(), event.courseId());
+        } else {
+            studentService.rememberCourse(event.tenantId(), event.courseId());
+        }
+    }
+}
+
+@Component
+@RequiredArgsConstructor
+class TenantEventListener {
+
+    private static final Logger log = LoggerFactory.getLogger(TenantEventListener.class);
+
+    @RabbitListener(queues = RabbitMqConstants.STUDENT_TENANT_QUEUE)
+    public void onTenantEvent(TenantEvent event) {
+        log.info("Received tenant event type={} tenantId={} status={}",
+                event.eventType(), event.tenantId(), event.status());
+    }
+}

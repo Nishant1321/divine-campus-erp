@@ -1,0 +1,22 @@
+# Multi-stage build for any Spring Boot module
+FROM eclipse-temurin:21-jdk-alpine AS build
+WORKDIR /workspace
+ARG MODULE
+COPY pom.xml .
+COPY .mvn .mvn
+COPY mvnw .
+COPY common common
+COPY auth-service auth-service
+COPY student-service student-service
+COPY course-service course-service
+COPY api-gateway api-gateway
+RUN chmod +x mvnw \
+    && ./mvnw -pl ${MODULE} -am -DskipTests package \
+    && JAR=$(ls ${MODULE}/target/${MODULE}-*.jar | grep -v '\.original$' | head -n 1) \
+    && cp "$JAR" /workspace/app.jar
+
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+COPY --from=build /workspace/app.jar app.jar
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "app.jar"]

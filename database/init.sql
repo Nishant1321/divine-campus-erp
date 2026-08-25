@@ -1,0 +1,4 @@
+-- Optional reference schema dump. Runtime migrations are owned by each microservice Flyway.
+-- Auth: tenants, roles, users, refresh_tokens
+-- Student: students
+-- Course: courses
