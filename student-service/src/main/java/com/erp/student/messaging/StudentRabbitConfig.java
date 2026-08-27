@@ -2,8 +2,10 @@ package com.erp.student.messaging;
 
 import com.erp.common.config.RabbitMqConstants;
 import com.erp.common.event.CourseEvent;
+import com.erp.common.event.RealtimeUpdate;
 import com.erp.common.event.TenantEvent;
 import com.erp.student.service.StudentService;
+import com.erp.student.websocket.TenantRealtimePublisher;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,6 +17,8 @@ import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.stereotype.Component;
+
+import java.util.Map;
 
 @Configuration
 public class StudentRabbitConfig {
@@ -46,6 +50,7 @@ class CourseEventListener {
 
     private static final Logger log = LoggerFactory.getLogger(CourseEventListener.class);
     private final StudentService studentService;
+    private final TenantRealtimePublisher realtimePublisher;
 
     @RabbitListener(queues = RabbitMqConstants.STUDENT_COURSE_QUEUE)
     public void onCourseEvent(CourseEvent event) {
@@ -56,6 +61,16 @@ class CourseEventListener {
         } else {
             studentService.rememberCourse(event.tenantId(), event.courseId());
         }
+        // Fan-out to WebSocket subscribers for this tenant (no polling needed)
+        realtimePublisher.publishCourse(RealtimeUpdate.course(
+                event.eventType(),
+                event.tenantId(),
+                event.courseId(),
+                Map.of(
+                        "courseCode", event.courseCode() == null ? "" : event.courseCode(),
+                        "courseName", event.courseName() == null ? "" : event.courseName()
+                )
+        ));
     }
 }
 

@@ -1,14 +1,22 @@
+Sure. Here is the same project description with the Markdown `*` formatting removed and cleaned up for readability.
+
 # Multi-Tenant ERP Application
 
-Java 21 microservices ERP for multiple colleges (tenants) with JWT auth, tenant-isolated PostgreSQL data, React UI, and RabbitMQ events.
+Java 21 microservices ERP for multiple colleges (tenants) with JWT authentication, tenant-isolated PostgreSQL data, React UI, and RabbitMQ events.
 
-## 1. Project overview
+## 1. Project Overview
 
-A small multi-tenant ERP where **College A / B / C** share one deployment but never see each other’s data. Tenant identity comes from the **JWT**, not from the frontend body.
+A small multi-tenant ERP where College A, College B, and College C share one deployment but can never see each other's data.
+
+Tenant identity comes from the JWT, not from the frontend request body.
 
 ## 2. Architecture
 
-```
+Full architecture write-up with diagrams and tenant isolation per layer:
+
+ARCHITECTURE.md (Assessment §24)
+
+```text
 React
   ↓
 API Gateway
@@ -20,92 +28,154 @@ PostgreSQL
 Tenant A / Tenant B / Tenant C
 ```
 
-```
+Detailed request flow:
+
+```text
 React (port 3000)
         │
         ▼
-API Gateway (8080)  ── JWT validation + routing + unauthorized error responses
+API Gateway (8080)
         │
-        ├── /api/auth/**,/api/tenants/**,/api/users/** → Auth Service (8081)
+        ├── JWT validation
+        ├── Request routing
+        └── Unauthorized error responses
+        │
+        ├── /api/auth/**, /api/tenants/**, /api/users/**
+        │                         ↓
+        │                   Auth Service (8081)
+        │
         ├── /api/students/** → Student Service (8082)
-        └── /api/courses/**  → Course Service (8083)
-                │
-                ├── PostgreSQL (shared DB + tenant_id column)
-                └── RabbitMQ (course/tenant events)
+        │                         │
+        │                         └── WebSocket /ws/**
+        │
+        └── /api/courses/** → Course Service (8083)
+                                  │
+                                  ├── PostgreSQL
+                                  │
+                                  └── RabbitMQ
 ```
 
-### Tenant isolation by layer
+### Tenant Isolation by Layer
 
-| Layer | How isolation is maintained |
-|---|---|
-| React | Displays only API data for the logged-in tenant; never sends/trusts `tenantId` for filtering |
-| API Gateway | Validates JWT; blocks missing/invalid tokens; forwards `Authorization: Bearer` |
-| Microservices | JWT filter extracts `tenantId` into `TenantContext`; all queries use JWT tenant only |
-| PostgreSQL | Shared database with `tenant_id` on business tables + indexes (`idx_students_tenant_id`, etc.) |
-| Tenants | COLLEGE001 / COLLEGE002 / COLLEGE003 rows are never mixed in service queries |
+| Layer         | How isolation is maintained                                                                                |
+| ------------- | ---------------------------------------------------------------------------------------------------------- |
+| React         | Displays only API data belonging to the logged-in tenant. It never sends or trusts tenantId for filtering. |
+| API Gateway   | Validates JWT, blocks missing or invalid tokens, and forwards the Authorization Bearer token.              |
+| Microservices | JWT filter extracts tenantId into TenantContext. All queries use the tenant ID from the JWT.               |
+| PostgreSQL    | Shared database with tenant_id on business tables and tenant-based indexes.                                |
+| Tenants       | COLLEGE001, COLLEGE002, and COLLEGE003 data are never mixed in service queries.                            |
 
-## 3. Technology stack
+## 3. Technology Stack
 
-- **Java 21**, Spring Boot 3.4, Spring Security, Spring Data JPA, Spring Cloud Gateway
-- **PostgreSQL 16** + **Flyway**
-- **RabbitMQ** (course/tenant events)
-- **JWT** access + refresh tokens (JJWT)
-- **React 18** + Vite + React Router + Axios
-- **Docker Compose**
+* Java 21
+* Spring Boot 3.4
+* Spring Security
+* Spring Data JPA
+* Spring Cloud Gateway
+* PostgreSQL 16
+* Flyway
+* RabbitMQ
+* JWT access and refresh tokens using JJWT
+* React 18
+* Vite
+* React Router
+* Axios
+* Docker Compose
 
-## 4. Setup instructions
+## 4. Setup Instructions
 
 ### Prerequisites
 
-- JDK 21
-- Maven Wrapper (`./mvnw` included)
-- Docker + Docker Compose (recommended)
-- Node.js 20+ (for local frontend only)
+* JDK 21
+* Maven Wrapper (`./mvnw`)
+* Docker and Docker Compose
+* Node.js 20+ for local frontend development
 
-### Quick start (Docker)
+### Quick Start Using Docker
 
 ```bash
 cd Multi-Tenant-ERP-Application
 docker compose up --build
 ```
 
-- Frontend: http://localhost:3000  
-- API Gateway: http://localhost:8080  
-- RabbitMQ UI: http://localhost:15672 (guest/guest)
+Services:
 
-## 5. Database configuration
+* Frontend: [http://localhost:3000](http://localhost:3000)
+* API Gateway: [http://localhost:8080](http://localhost:8080)
+* RabbitMQ Management UI: [http://localhost:15672](http://localhost:15672)
+* RabbitMQ username: guest
+* RabbitMQ password: guest
 
-| Property | Value |
-|---|---|
-| Host | `localhost` (or `postgres` in Docker) |
-| Port | `5432` in containers; host mapped to **`15432`** in `docker-compose.yml` |
-| Database | `erp_db` |
-| User / password | `erp` / `erp` |
+## 5. Database Configuration
 
-Each service uses its own Flyway history table (`flyway_auth_history`, `flyway_student_history`, `flyway_course_history`) on the shared database, with `baseline-on-migrate` enabled so services can start safely after another service has already created objects in `public`.
+| Property  | Value                                |
+| --------- | ------------------------------------ |
+| Host      | localhost, or postgres inside Docker |
+| Port      | 5432 inside containers               |
+| Host Port | 15432                                |
+| Database  | erp_db                               |
+| Username  | erp                                  |
+| Password  | erp                                  |
 
-Reference SQL: `database/schema.sql`, `database/seed.sql`.
+Each service uses its own Flyway history table:
 
-## 6. How to run backend services (local)
+* flyway_auth_history
+* flyway_student_history
+* flyway_course_history
+
+Flyway `baseline-on-migrate` is enabled so services can start safely even when another service has already created objects in the shared public schema.
+
+Reference SQL files:
+
+```text
+database/schema.sql
+database/seed.sql
+```
+
+## 6. Running Backend Services Locally
+
+Start infrastructure:
 
 ```bash
-# infrastructure
 docker compose up -d postgres rabbitmq
+```
 
-# build
+Build the project:
+
+```bash
 ./mvnw clean package -DskipTests
+```
 
-# run (separate terminals) — use host port 15432 for Compose Postgres
-export DB_HOST=localhost DB_PORT=15432 DB_NAME=erp_db DB_USER=erp DB_PASSWORD=erp
+Configure environment variables:
+
+```bash
+export DB_HOST=localhost
+export DB_PORT=15432
+export DB_NAME=erp_db
+export DB_USER=erp
+export DB_PASSWORD=erp
 export RABBITMQ_HOST=localhost
+```
 
+Run each service in a separate terminal:
+
+```bash
 java -jar auth-service/target/auth-service-1.0.0-SNAPSHOT.jar
+```
+
+```bash
 java -jar student-service/target/student-service-1.0.0-SNAPSHOT.jar
+```
+
+```bash
 java -jar course-service/target/course-service-1.0.0-SNAPSHOT.jar
+```
+
+```bash
 java -jar api-gateway/target/api-gateway-1.0.0-SNAPSHOT.jar
 ```
 
-## 7. How to run React
+## 7. Running React Frontend
 
 ```bash
 cd frontend
@@ -113,40 +183,60 @@ npm install
 npm run dev
 ```
 
-Vite proxies `/api` to `http://localhost:8080`.
+The Vite development server proxies `/api` requests to:
 
-## 8. API documentation
+```text
+http://localhost:8080
+```
 
-### Auth
+## 8. API Documentation
 
-- `POST /api/auth/login` `{ "username", "password" }`
-- `POST /api/auth/refresh` `{ "refreshToken" }`
-- `GET /api/tenants` (SUPER_ADMIN)
-- `POST /api/tenants` (SUPER_ADMIN)
-- `PATCH /api/tenants/{code}/status` (SUPER_ADMIN)
-- `GET|POST /api/users` (SUPER_ADMIN / TENANT_ADMIN)
+### Authentication APIs
 
-### Students
+```text
+POST /api/auth/login
+POST /api/auth/refresh
+GET  /api/tenants
+POST /api/tenants
+PATCH /api/tenants/{code}/status
+GET  /api/users
+POST /api/users
+```
 
-- `GET /api/students`
-- `GET /api/students/{id}`
-- `POST /api/students`
-- `PUT /api/students/{id}`
-- `DELETE /api/students/{id}`
+Permissions:
 
-### Courses
+* `/api/tenants` requires SUPER_ADMIN
+* Tenant user management requires SUPER_ADMIN or TENANT_ADMIN
 
-- `GET /api/courses`
-- `GET /api/courses/{id}`
-- `POST /api/courses`
-- `PUT /api/courses/{id}`
-- `DELETE /api/courses/{id}`
+### Student APIs
 
-All protected routes require `Authorization: Bearer <accessToken>`.
+```text
+GET    /api/students
+GET    /api/students/{id}
+POST   /api/students
+PUT    /api/students/{id}
+DELETE /api/students/{id}
+```
 
-## 9. JWT implementation
+### Course APIs
 
-Access token claims:
+```text
+GET    /api/courses
+GET    /api/courses/{id}
+POST   /api/courses
+PUT    /api/courses/{id}
+DELETE /api/courses/{id}
+```
+
+All protected APIs require:
+
+```http
+Authorization: Bearer <accessToken>
+```
+
+## 9. JWT Implementation
+
+Access token contains the following claims:
 
 ```json
 {
@@ -154,78 +244,313 @@ Access token claims:
   "userId": 2,
   "tenantId": "COLLEGE001",
   "role": "TENANT_ADMIN",
-  "iat": ...,
-  "exp": ...
+  "iat": "...",
+  "exp": "..."
 }
 ```
 
-- Access token TTL: 1 hour  
-- Refresh token TTL: 7 days (stored in `refresh_tokens`)  
-- Shared secret via `JWT_SECRET` / `app.jwt.secret`
+Token configuration:
 
-## 10. Multi-tenancy implementation
+* Access token TTL: 1 hour
+* Refresh token TTL: 7 days
+* Refresh tokens are stored in the `refresh_tokens` table
+* JWT secret is configured using `JWT_SECRET` or `app.jwt.secret`
 
-- Shared DB, `tenant_id` on `users`, `students`, `courses`
-- On login, JWT embeds `tenantId`
-- Services read tenant only from `TenantContext` (JWT), never from request body
-- Repository methods always include `tenantId` (`findByTenantId`, `findByIdAndTenantId`)
+## 10. Multi-Tenancy Implementation
 
-## 11. Sample login credentials
+The application uses shared-database multi-tenancy.
 
-Password for all seeded users: **`password`**
+Business tables contain:
 
-| Username | Role | Tenant |
-|---|---|---|
-| `superadmin@erp.local` | SUPER_ADMIN | PLATFORM |
-| `admin@collegeA.com` | TENANT_ADMIN | COLLEGE001 |
-| `user@collegeA.com` | USER | COLLEGE001 |
-| `admin@collegeB.com` | TENANT_ADMIN | COLLEGE002 |
-| `user@collegeB.com` | USER | COLLEGE002 |
-| `admin@collegeC.com` | TENANT_ADMIN | COLLEGE003 |
+```text
+tenant_id
+```
 
-## 12. Sample tenant data
+Tenant-aware tables include:
 
-| Code | Name | Status |
-|---|---|---|
+* users
+* students
+* courses
+
+During login:
+
+```text
+User Login
+    ↓
+Auth Service
+    ↓
+JWT Generated
+    ↓
+tenantId added to JWT
+    ↓
+JWT sent to frontend
+```
+
+For every protected request:
+
+```text
+JWT
+ ↓
+JWT Filter
+ ↓
+Extract tenantId
+ ↓
+TenantContext
+ ↓
+Service Layer
+ ↓
+Repository
+ ↓
+PostgreSQL
+```
+
+The tenant ID is never trusted from the request body.
+
+Repositories use tenant-specific queries such as:
+
+```text
+findByTenantId()
+findByIdAndTenantId()
+```
+
+This prevents College A from accessing College B or College C data.
+
+## 11. Sample Login Credentials
+
+Password for all seeded users:
+
+```text
+password
+```
+
+| Username                                            | Role         | Tenant     |
+| --------------------------------------------------- | ------------ | ---------- |
+| [superadmin@erp.local](mailto:superadmin@erp.local) | SUPER_ADMIN  | PLATFORM   |
+| [admin@collegeA.com](mailto:admin@collegeA.com)     | TENANT_ADMIN | COLLEGE001 |
+| [user@collegeA.com](mailto:user@collegeA.com)       | USER         | COLLEGE001 |
+| [admin@collegeB.com](mailto:admin@collegeB.com)     | TENANT_ADMIN | COLLEGE002 |
+| [user@collegeB.com](mailto:user@collegeB.com)       | USER         | COLLEGE002 |
+| [admin@collegeC.com](mailto:admin@collegeC.com)     | TENANT_ADMIN | COLLEGE003 |
+
+## 12. Sample Tenant Data
+
+| Code       | Name        | Status |
+| ---------- | ----------- | ------ |
 | COLLEGE001 | ABC College | ACTIVE |
 | COLLEGE002 | XYZ College | ACTIVE |
 | COLLEGE003 | PQR College | ACTIVE |
 
-## Roles & permissions
+## 13. Roles and Permissions
 
-| Role | Permissions |
-|---|---|
-| SUPER_ADMIN | Create/deactivate tenants, users, students, courses |
-| TENANT_ADMIN | Create users/students/courses within own tenant |
-| USER | View students & courses only |
+| Role         | Permissions                                                 |
+| ------------ | ----------------------------------------------------------- |
+| SUPER_ADMIN  | Create and deactivate tenants, users, students, and courses |
+| TENANT_ADMIN | Create users, students, and courses within their own tenant |
+| USER         | View students and courses only                              |
 
-## RabbitMQ
+## 14. RabbitMQ
 
-- Exchange: `erp.events` (topic)
-- Routing keys: `course.event`, `tenant.event`
-- Student service consumes course + tenant events
-- Course service consumes tenant events
+RabbitMQ is used for asynchronous communication between services.
 
-## Tests
+Exchange:
+
+```text
+erp.events
+```
+
+Exchange type:
+
+```text
+topic
+```
+
+Routing keys:
+
+```text
+course.event
+tenant.event
+student.event
+```
+
+Event flow:
+
+```text
+Course Service
+      ↓
+RabbitMQ
+      ↓
+Student Service
+```
+
+```text
+Auth/Tenant Service
+      ↓
+RabbitMQ
+      ↓
+Student Service
+Course Service
+```
+
+Student Service consumes:
+
+* course events
+* tenant events
+
+Course Service consumes:
+
+* tenant events
+
+## 15. WebSocket Real-Time Updates
+
+Student Service provides STOMP over SockJS at:
+
+```text
+/ws
+```
+
+The WebSocket endpoint is routed through the API Gateway.
+
+Connection:
+
+```text
+SockJS(/ws?access_token=<JWT>)
+```
+
+Tenant-specific topics:
+
+```text
+/topic/tenant.{tenantId}.students
+/topic/tenant.{tenantId}.courses
+```
+
+When a student or course is created, updated, or deleted, the backend publishes a `RealtimeUpdate` event.
+
+React uses the `useTenantRealtime` hook to refresh the relevant lists when an event is received.
+
+There is no interval-based polling.
+
+WebSocket security ensures that a client cannot subscribe to another tenant's topic.
+
+## 16. Testing
+
+Run all tests:
 
 ```bash
 ./mvnw test
 ```
 
-Covers JWT validation/expiry, login success/failure, tenant-scoped student access, and USER write denial.
+The test suite covers:
 
-## Repository layout
+* JWT validation
+* JWT expiration
+* Successful login
+* Failed login
+* Tenant-scoped student access
+* Cross-tenant access prevention
+* USER write-operation denial
+* Authentication and authorization
 
-```
+## 17. Repository Layout
+
+```text
 multi-tenant-erp/
+│
 ├── api-gateway/
+│
 ├── auth-service/
+│
 ├── student-service/
+│
 ├── course-service/
+│
 ├── common/
+│
 ├── frontend/
+│
 ├── database/
+│
 ├── docker/
+│
 ├── docker-compose.yml
+│
 └── README.md
 ```
+
+## 18. Overall Request Flow
+
+```text
+                    ┌─────────────────┐
+                    │   React 18 UI   │
+                    │   Port: 3000    │
+                    └────────┬────────┘
+                             │
+                             │ JWT
+                             ▼
+                    ┌─────────────────┐
+                    │  API Gateway    │
+                    │   Port: 8080    │
+                    │                 │
+                    │ JWT Validation  │
+                    │ Routing         │
+                    └────────┬────────┘
+                             │
+             ┌───────────────┼────────────────┐
+             │               │                │
+             ▼               ▼                ▼
+      ┌─────────────┐ ┌─────────────┐ ┌─────────────┐
+      │    Auth     │ │   Student   │ │   Course    │
+      │   Service   │ │   Service   │ │   Service   │
+      │    8081     │ │    8082     │ │    8083     │
+      └──────┬──────┘ └──────┬──────┘ └──────┬──────┘
+             │               │                │
+             └───────────────┼────────────────┘
+                             │
+                             ▼
+                    ┌─────────────────┐
+                    │  PostgreSQL 16  │
+                    │                 │
+                    │    erp_db       │
+                    │                 │
+                    │ tenant_id       │
+                    └─────────────────┘
+                             │
+                             │
+                    ┌────────▼────────┐
+                    │    RabbitMQ     │
+                    │   erp.events    │
+                    └─────────────────┘
+```
+
+### Key Security Principle
+
+The most important rule of this application is:
+
+```text
+Never trust tenantId from the frontend.
+```
+
+The tenant is determined from the authenticated JWT:
+
+```text
+JWT
+ ↓
+tenantId
+ ↓
+TenantContext
+ ↓
+Service
+ ↓
+Repository
+ ↓
+PostgreSQL
+```
+
+Therefore, even if a user modifies a request such as:
+
+```json
+{
+  "tenantId": "COLLEGE002"
+}
+```
+
+the backend ignores that value and uses the tenant ID contained in the authenticated JWT.

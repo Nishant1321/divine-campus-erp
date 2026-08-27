@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import api from '../api/client'
 import { useAuth } from '../context/AuthContext'
+import { useTenantRealtime } from '../hooks/useTenantRealtime'
+import PageMotion from '../components/PageMotion'
 
 const emptyForm = { courseCode: '', courseName: '', duration: 12, status: 'ACTIVE' }
 
@@ -10,15 +12,23 @@ export default function CoursesPage() {
   const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState(null)
   const [error, setError] = useState('')
+  const [live, setLive] = useState(false)
 
-  const load = async () => {
+  const load = useCallback(async () => {
     const { data } = await api.get('/api/courses')
     setCourses(data)
-  }
+  }, [])
 
   useEffect(() => {
     load().catch((err) => setError(err.response?.data?.message || 'Failed to load courses'))
-  }, [])
+  }, [load])
+
+  useTenantRealtime({
+    onCourseEvent: () => {
+      setLive(true)
+      load().catch(() => {})
+    }
+  })
 
   const onSubmit = async (e) => {
     e.preventDefault()
@@ -55,10 +65,12 @@ export default function CoursesPage() {
   }
 
   return (
-    <section className="panel">
+    <PageMotion as="section" className="panel">
       <div className="panel-head">
         <div>
-          <p className="eyebrow">Course management</p>
+          <p className={`eyebrow ${live ? 'live-badge' : ''}`}>
+            Course management {live ? '· live' : ''}
+          </p>
           <h2>Courses</h2>
         </div>
       </div>
@@ -90,23 +102,31 @@ export default function CoursesPage() {
             </tr>
           </thead>
           <tbody>
-            {courses.map((c) => (
-              <tr key={c.id}>
-                <td>{c.courseCode}</td>
-                <td>{c.courseName}</td>
-                <td>{c.duration} months</td>
-                <td>{c.status}</td>
-                {canWrite && (
-                  <td className="actions">
-                    <button type="button" className="linkish" onClick={() => onEdit(c)}>Edit</button>
-                    <button type="button" className="linkish danger" onClick={() => onDelete(c.id)}>Delete</button>
-                  </td>
-                )}
+            {courses.length === 0 ? (
+              <tr>
+                <td colSpan={canWrite ? 5 : 4} className="empty-state">
+                  No courses in this tenant yet.
+                </td>
               </tr>
-            ))}
+            ) : (
+              courses.map((c) => (
+                <tr key={c.id}>
+                  <td>{c.courseCode}</td>
+                  <td>{c.courseName}</td>
+                  <td>{c.duration} months</td>
+                  <td>{c.status}</td>
+                  {canWrite && (
+                    <td className="actions">
+                      <button type="button" className="linkish" onClick={() => onEdit(c)}>Edit</button>
+                      <button type="button" className="linkish danger" onClick={() => onDelete(c.id)}>Delete</button>
+                    </td>
+                  )}
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
-    </section>
+    </PageMotion>
   )
 }

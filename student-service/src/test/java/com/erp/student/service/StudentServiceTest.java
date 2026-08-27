@@ -4,7 +4,9 @@ import com.erp.common.exception.ApiException;
 import com.erp.common.tenant.TenantContext;
 import com.erp.student.dto.StudentRequest;
 import com.erp.student.entity.Student;
+import com.erp.student.messaging.StudentEventPublisher;
 import com.erp.student.repository.StudentRepository;
+import com.erp.student.websocket.TenantRealtimePublisher;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +27,12 @@ class StudentServiceTest {
 
     @Mock
     private StudentRepository studentRepository;
+
+    @Mock
+    private StudentEventPublisher studentEventPublisher;
+
+    @Mock
+    private TenantRealtimePublisher realtimePublisher;
 
     @InjectMocks
     private StudentService studentService;
@@ -88,6 +96,8 @@ class StudentServiceTest {
         var created = studentService.create(request);
         assertEquals("COLLEGE001", created.getTenantId());
         assertEquals("X1", created.getStudentCode());
+        verify(studentEventPublisher).publish(any());
+        verify(realtimePublisher).publishStudent(any());
     }
 
     @Test

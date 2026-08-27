@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import BrandLogo from './BrandLogo'
 
 export default function AppLayout() {
   const { user, logout } = useAuth()
@@ -14,9 +15,9 @@ export default function AppLayout() {
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark">ERP</span>
-          <div>
-            <strong>Campus Ledger</strong>
+          <BrandLogo variant="sidebar" />
+          <div className="brand-meta">
+            <strong>Divine Campus Infotech</strong>
             <p>{user?.tenantName || user?.tenantId}</p>
           </div>
         </div>

@@ -1,19 +1,27 @@
 package com.erp.student.service;
 
+import com.erp.common.event.RealtimeUpdate;
+import com.erp.common.event.StudentEvent;
 import com.erp.common.exception.Exceptions;
 import com.erp.common.security.Role;
 import com.erp.common.tenant.TenantContext;
 import com.erp.student.dto.StudentRequest;
 import com.erp.student.dto.StudentResponse;
 import com.erp.student.entity.Student;
+import com.erp.student.messaging.StudentEventPublisher;
 import com.erp.student.repository.StudentRepository;
+import com.erp.student.websocket.TenantRealtimePublisher;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -24,6 +32,8 @@ public class StudentService {
     private static final Logger log = LoggerFactory.getLogger(StudentService.class);
 
     private final StudentRepository studentRepository;
+    private final StudentEventPublisher studentEventPublisher;
+    private final TenantRealtimePublisher realtimePublisher;
     private final Set<String> knownCourses = ConcurrentHashMap.newKeySet();
 
     @Transactional(readOnly = true)
@@ -60,8 +70,14 @@ public class StudentService {
                 .courseId(request.getCourseId())
                 .build());
 
+        StudentResponse response = toResponse(student);
+        afterCommit(() -> {
+            studentEventPublisher.publish(StudentEvent.of(
+                    StudentEvent.CREATED, student.getId(), tenantId, student.getStudentCode(), student.getName()));
+            pushStudent(StudentEvent.CREATED, response);
+        });
         log.info("Created student id={} tenant={}", student.getId(), tenantId);
-        return toResponse(student);
+        return response;
     }
 
     @Transactional
@@ -84,7 +100,13 @@ public class StudentService {
         student.setMobile(request.getMobile());
         student.setCourseId(request.getCourseId());
 
-        return toResponse(studentRepository.save(student));
+        StudentResponse response = toResponse(studentRepository.save(student));
+        afterCommit(() -> {
+            studentEventPublisher.publish(StudentEvent.of(
+                    StudentEvent.UPDATED, student.getId(), tenantId, student.getStudentCode(), student.getName()));
+            pushStudent(StudentEvent.UPDATED, response);
+        });
+        return response;
     }
 
     @Transactional
@@ -93,7 +115,16 @@ public class StudentService {
         String tenantId = requireTenant();
         Student student = studentRepository.findByIdAndTenantId(id, tenantId)
                 .orElseThrow(() -> Exceptions.notFound("Student not found"));
+        String code = student.getStudentCode();
+        String name = student.getName();
         studentRepository.delete(student);
+        afterCommit(() -> {
+            studentEventPublisher.publish(StudentEvent.of(StudentEvent.DELETED, id, tenantId, code, name));
+            Map<String, Object> data = new HashMap<>();
+            data.put("studentCode", code);
+            data.put("name", name);
+            realtimePublisher.publishStudent(RealtimeUpdate.student(StudentEvent.DELETED, tenantId, id, data));
+        });
         log.info("Deleted student id={} tenant={}", id, tenantId);
     }
 
@@ -109,14 +140,35 @@ public class StudentService {
         }
     }
 
+    private void pushStudent(String action, StudentResponse student) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("studentCode", student.getStudentCode());
+        data.put("name", student.getName());
+        data.put("email", student.getEmail());
+        data.put("mobile", student.getMobile() == null ? "" : student.getMobile());
+        data.put("courseId", student.getCourseId() == null ? "" : student.getCourseId());
+        realtimePublisher.publishStudent(RealtimeUpdate.student(action, student.getTenantId(), student.getId(), data));
+    }
+
+    private void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                action.run();
+            }
+        });
+    }
+
     private void validateCourse(String tenantId, Long courseId) {
         if (courseId == null) {
             return;
         }
         String key = tenantId + ":" + courseId;
         if (!knownCourses.isEmpty() && !knownCourses.contains(key)) {
-            // Soft validation: if cache has entries and course unknown, still allow but warn.
-            // Hard check skipped when cache empty (service restart before events).
             log.debug("Course {} not in local cache for tenant {}", courseId, tenantId);
         }
     }

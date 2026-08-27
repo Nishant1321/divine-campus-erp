@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import api from '../api/client'
+import PageMotion from '../components/PageMotion'
 
 const emptyForm = { tenantCode: '', tenantName: '', email: '' }
 
@@ -36,7 +37,7 @@ export default function TenantsPage() {
   }
 
   return (
-    <section className="panel">
+    <PageMotion as="section" className="panel">
       <div className="panel-head">
         <div>
           <p className="eyebrow">Platform administration</p>
@@ -81,6 +82,6 @@ export default function TenantsPage() {
           </tbody>
         </table>
       </div>
-    </section>
+    </PageMotion>
   )
 }

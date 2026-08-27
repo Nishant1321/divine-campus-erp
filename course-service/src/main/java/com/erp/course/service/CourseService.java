@@ -1,5 +1,6 @@
 package com.erp.course.service;
 
+import com.erp.common.event.CourseEvent;
 import com.erp.common.exception.Exceptions;
 import com.erp.common.security.Role;
 import com.erp.common.tenant.TenantContext;
@@ -8,12 +9,13 @@ import com.erp.course.dto.CourseResponse;
 import com.erp.course.entity.Course;
 import com.erp.course.messaging.CourseEventPublisher;
 import com.erp.course.repository.CourseRepository;
-import com.erp.common.event.CourseEvent;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 
@@ -57,8 +59,8 @@ public class CourseService {
                 .status(request.getStatus())
                 .build());
 
-        courseEventPublisher.publish(CourseEvent.of(
-                CourseEvent.CREATED, course.getId(), tenantId, course.getCourseCode(), course.getCourseName()));
+        afterCommit(() -> courseEventPublisher.publish(CourseEvent.of(
+                CourseEvent.CREATED, course.getId(), tenantId, course.getCourseCode(), course.getCourseName())));
 
         log.info("Created course id={} tenant={}", course.getId(), tenantId);
         return toResponse(course);
@@ -82,8 +84,8 @@ public class CourseService {
         course.setStatus(request.getStatus());
 
         Course saved = courseRepository.save(course);
-        courseEventPublisher.publish(CourseEvent.of(
-                CourseEvent.UPDATED, saved.getId(), tenantId, saved.getCourseCode(), saved.getCourseName()));
+        afterCommit(() -> courseEventPublisher.publish(CourseEvent.of(
+                CourseEvent.UPDATED, saved.getId(), tenantId, saved.getCourseCode(), saved.getCourseName())));
         return toResponse(saved);
     }
 
@@ -94,10 +96,26 @@ public class CourseService {
         Course course = courseRepository.findByIdAndTenantId(id, tenantId)
                 .orElseThrow(() -> Exceptions.notFound("Course not found"));
 
-        courseEventPublisher.publish(CourseEvent.of(
-                CourseEvent.DELETED, course.getId(), tenantId, course.getCourseCode(), course.getCourseName()));
+        Long courseId = course.getId();
+        String code = course.getCourseCode();
+        String name = course.getCourseName();
         courseRepository.delete(course);
+        afterCommit(() -> courseEventPublisher.publish(CourseEvent.of(
+                CourseEvent.DELETED, courseId, tenantId, code, name)));
         log.info("Deleted course id={} tenant={}", id, tenantId);
+    }
+
+    private void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                action.run();
+            }
+        });
     }
 
     private String requireTenant() {
